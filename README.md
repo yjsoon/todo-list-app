@@ -13,6 +13,17 @@ That starts both halves at once: the API on `http://localhost:3001` and the app 
 `http://localhost:5173`. Vite proxies `/api` through to the server, so there is nothing
 to configure.
 
+## Testing
+
+```bash
+npm test              # the server suite
+npm run test:coverage # the same, with a coverage report
+```
+
+Tests use Node's built-in runner, so there is nothing extra to install. Each file gets
+its own process and its own throwaway database under the system temp directory, so the
+suite never touches `data/todos.db`.
+
 ## How it fits together
 
 ```
@@ -20,6 +31,7 @@ server/
   todos.js   pure validation and mapping - no database, no HTTP
   db.js      all SQL, using Node's built-in node:sqlite
   index.js   Express routes
+  test/      the server suite, run with node:test
 src/
   api.js     fetch wrapper for the API
   useTodos.js  hook owning the list and its mutations
