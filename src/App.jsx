@@ -10,6 +10,15 @@ const FILTERS = {
   done: (todo) => todo.completed,
 }
 
+const LABELS = { all: 'All', active: 'Active', done: 'Done' }
+
+// Naming the filter matters when you cannot see which pill is highlighted.
+const EMPTY = {
+  all: 'Nothing here yet.',
+  active: 'No active tasks.',
+  done: 'No completed tasks.',
+}
+
 export default function App() {
   const { todos, loading, error, add, toggle, rename, remove, clearCompleted } = useTodos()
   const [title, setTitle] = useState('')
@@ -19,11 +28,15 @@ export default function App() {
   const remaining = todos.filter((todo) => !todo.completed).length
   const finished = todos.length - remaining
 
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault()
     if (!title.trim()) return
-    add(title)
-    setTitle('')
+    // Only drop what was typed once the server has actually taken it.
+    if (await add(title)) setTitle('')
+  }
+
+  const confirmClear = () => {
+    if (window.confirm(`Clear ${finished} completed ${finished === 1 ? 'task' : 'tasks'}?`)) clearCompleted()
   }
 
   return (
@@ -46,39 +59,44 @@ export default function App() {
         </button>
       </form>
 
-      {error && <p className="notice notice--error">{error}</p>}
+      {/* Mounted even when empty: a live region only announces changes to a
+          region that was already in the DOM. */}
+      <div role="alert">{error && <p className="notice notice--error">{error}</p>}</div>
 
-      <nav className="filters">
+      <div className="filters">
         {Object.keys(FILTERS).map((key) => (
           <button
             key={key}
             type="button"
             className={filter === key ? 'is-active' : ''}
+            aria-pressed={filter === key}
             onClick={() => setFilter(key)}
           >
-            {key === 'all' ? 'All' : key === 'active' ? 'Active' : 'Done'}
+            {LABELS[key]}
           </button>
         ))}
-      </nav>
+      </div>
 
-      {loading ? (
-        <p className="notice">Loading…</p>
-      ) : visible.length === 0 ? (
-        <p className="notice">{todos.length === 0 ? 'Nothing here yet.' : 'Nothing matches this filter.'}</p>
-      ) : (
-        <ul className="todos">
-          {visible.map((todo) => (
-            <TodoItem key={todo.id} todo={todo} onToggle={toggle} onRename={rename} onRemove={remove} />
-          ))}
-        </ul>
-      )}
+      <div aria-live="polite">
+        {loading ? (
+          <p className="notice">Loading…</p>
+        ) : visible.length === 0 ? (
+          <p className="notice">{todos.length === 0 ? EMPTY.all : EMPTY[filter]}</p>
+        ) : (
+          <ul className="todos">
+            {visible.map((todo) => (
+              <TodoItem key={todo.id} todo={todo} onToggle={toggle} onRename={rename} onRemove={remove} />
+            ))}
+          </ul>
+        )}
+      </div>
 
       <footer className="app__footer">
         <span>
           {remaining} {remaining === 1 ? 'task' : 'tasks'} left
         </span>
         {finished > 0 && (
-          <button type="button" className="link" onClick={clearCompleted}>
+          <button type="button" className="link" onClick={confirmClear}>
             Clear {finished} completed
           </button>
         )}

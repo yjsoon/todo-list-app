@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import * as api from './api.js'
 
@@ -7,15 +7,24 @@ export function useTodos() {
   const [todos, setTodos] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  // Refetches overlap, and responses can land out of order, so only the newest
+  // ticket is allowed to write state.
+  const seq = useRef(0)
 
-  const refresh = useCallback(async () => {
+  // `keepError` is for refetching after a failed mutation: the list needs to
+  // catch up, but the message explaining what went wrong has to survive it.
+  const refresh = useCallback(async (keepError = false) => {
+    const ticket = ++seq.current
     try {
-      setTodos(await api.fetchTodos())
-      setError(null)
+      const next = await api.fetchTodos()
+      if (ticket === seq.current) {
+        setTodos(next)
+        if (!keepError) setError(null)
+      }
     } catch (err) {
-      setError(err.message)
+      if (ticket === seq.current && !keepError) setError(err.message)
     } finally {
-      setLoading(false)
+      if (ticket === seq.current) setLoading(false)
     }
   }, [])
 
@@ -33,8 +42,13 @@ export function useTodos() {
         await action()
         setError(null)
         await refresh()
+        return true
       } catch (err) {
+        // A failed mutation is exactly when the client is least sure what the
+        // database holds — clearing completed can half-succeed — so refetch.
         setError(err.message)
+        await refresh(true)
+        return false
       }
     },
     [refresh],
@@ -48,6 +62,7 @@ export function useTodos() {
     toggle: (todo) => run(() => api.patchTodo(todo.id, { completed: !todo.completed })),
     rename: (todo, title) => run(() => api.patchTodo(todo.id, { title })),
     remove: (todo) => run(() => api.removeTodo(todo.id)),
-    clearCompleted: () => run(() => api.clearCompleted()),
+    clearCompleted: () =>
+      run(() => api.clearCompleted(todos.filter((todo) => todo.completed).map((todo) => todo.id))),
   }
 }
