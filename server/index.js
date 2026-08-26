@@ -11,9 +11,13 @@ const PORT = Number(process.env.PORT ?? 3001)
 
 app.use(express.json())
 
+// Number() would also accept "0x1", "1e0", "+1", "01" and " 1" as todo 1, so
+// the path has to match the canonical decimal form before it is converted.
+// The upper bound keeps the result an exact integer.
 const parseId = (raw) => {
+  if (!/^[1-9][0-9]*$/.test(raw)) return null
   const id = Number(raw)
-  return Number.isInteger(id) && id > 0 ? id : null
+  return id <= Number.MAX_SAFE_INTEGER ? id : null
 }
 
 app.get('/api/todos', (_req, res) => {
