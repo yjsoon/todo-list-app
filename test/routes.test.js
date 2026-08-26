@@ -127,6 +127,15 @@ describe('happy paths', () => {
     ['a non-numeric id', 'abc'],
     ['zero', '0'],
     ['a negative id', '-1'],
+    ['a trailing-dot id', '1.'],
+    ['a decimal id', '1.0'],
+    ['an exponent id', '1e0'],
+    ['a bare-exponent id', '.1e1'],
+    ['a hex id', '0x1'],
+    ['a signed id', '+1'],
+    ['a zero-padded id', '01'],
+    ['a space-padded id', '%201'],
+    ['an id past 2^53', '9007199254740993'],
   ])('rejects %s with 400 Invalid id on PATCH', async (_label, id) => {
     const env = createDb()
     const res = await patch(env, id, JSON.stringify({ completed: true }))
@@ -139,12 +148,42 @@ describe('happy paths', () => {
     ['a non-numeric id', 'abc'],
     ['zero', '0'],
     ['a negative id', '-1'],
+    ['a trailing-dot id', '1.'],
+    ['a decimal id', '1.0'],
+    ['an exponent id', '1e0'],
+    ['a bare-exponent id', '.1e1'],
+    ['a hex id', '0x1'],
+    ['a signed id', '+1'],
+    ['a zero-padded id', '01'],
+    ['a space-padded id', '%201'],
+    ['an id past 2^53', '9007199254740993'],
   ])('rejects %s with 400 Invalid id on DELETE', async (_label, id) => {
     const env = createDb()
     const res = await send(env, `/api/todos/${id}`, { method: 'DELETE' })
 
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'Invalid id' })
+  })
+
+  it('leaves the row untouched when a coerced id is rejected', async () => {
+    const env = createDb()
+    env.insert('the only one')
+
+    for (const alias of ['1.0', '1e0', '0x1', '+1', '01', '%201', '1.', '.1e1']) {
+      await patch(env, alias, JSON.stringify({ title: 'reached by the wrong URL' }))
+      await send(env, `/api/todos/${alias}`, { method: 'DELETE' })
+    }
+
+    expect(env.count()).toBe(1)
+    expect(env.sqlite.prepare('SELECT title FROM todos WHERE id = 1').get().title).toBe('the only one')
+  })
+
+  it('still accepts the largest exact integer id, as a 404 rather than a 400', async () => {
+    const env = createDb()
+    const res = await patch(env, '9007199254740991', JSON.stringify({ completed: true }))
+
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'Todo not found' })
   })
 })
 
