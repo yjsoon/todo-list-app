@@ -19,10 +19,13 @@ const EMPTY = {
   done: 'No completed tasks.',
 }
 
+const plural = (count, noun) => `${count} ${count === 1 ? noun : `${noun}s`}`
+
 export default function App() {
-  const { todos, loading, error, add, toggle, rename, remove, clearCompleted } = useTodos()
+  const { todos, loading, error, undoable, undo, add, toggle, rename, remove, clearCompleted } = useTodos()
   const [title, setTitle] = useState('')
   const [filter, setFilter] = useState('all')
+  const [adding, setAdding] = useState(false)
 
   const visible = useMemo(() => todos.filter(FILTERS[filter]), [todos, filter])
   const remaining = todos.filter((todo) => !todo.completed).length
@@ -30,13 +33,22 @@ export default function App() {
 
   const submit = async (event) => {
     event.preventDefault()
-    if (!title.trim()) return
-    // Only drop what was typed once the server has actually taken it.
-    if (await add(title)) setTitle('')
+    const submitted = title.trim()
+    // Waiting for the round trip leaves a window the old synchronous clear
+    // closed: without this guard, Enter twice inside it posts the task twice.
+    if (!submitted || adding) return
+
+    setAdding(true)
+    const added = await add(submitted)
+    setAdding(false)
+
+    // Clear only what we actually sent. Anything typed while the request was
+    // in flight belongs to the user, not to the response that just landed.
+    if (added) setTitle((current) => (current === title ? '' : current))
   }
 
   const confirmClear = () => {
-    if (window.confirm(`Clear ${finished} completed ${finished === 1 ? 'task' : 'tasks'}?`)) clearCompleted()
+    if (window.confirm(`Clear ${plural(finished, 'completed task')}?`)) clearCompleted()
   }
 
   return (
@@ -54,16 +66,34 @@ export default function App() {
           onChange={(event) => setTitle(event.target.value)}
           aria-label="New task"
         />
-        <button type="submit" disabled={!title.trim()}>
+        <button type="submit" disabled={!title.trim() || adding}>
           Add
         </button>
       </form>
 
       {/* Mounted even when empty: a live region only announces changes to a
-          region that was already in the DOM. */}
-      <div role="alert">{error && <p className="notice notice--error">{error}</p>}</div>
+          region that was already in the DOM. The key makes an identical
+          second failure a real DOM change, so it is announced too. */}
+      <div role="alert">
+        {error && (
+          <p key={error.seq} className="notice notice--error">
+            {error.message}
+          </p>
+        )}
+      </div>
 
-      <div className="filters">
+      <div aria-live="polite">
+        {undoable && (
+          <p key={undoable.seq} className="notice notice--undo">
+            <span>{plural(undoable.todos.length, 'task')} deleted.</span>
+            <button type="button" className="link" onClick={undo}>
+              Undo
+            </button>
+          </p>
+        )}
+      </div>
+
+      <div className="filters" role="group" aria-label="Filter tasks">
         {Object.keys(FILTERS).map((key) => (
           <button
             key={key}
@@ -77,24 +107,30 @@ export default function App() {
         ))}
       </div>
 
+      {/* Only authored status sentences belong in a live region. Wrapping the
+          list itself announces the whole thing on load and on every add, while
+          staying silent on deletes and toggles, which are attribute changes
+          and removals that `aria-relevant` leaves out by default. */}
       <div aria-live="polite">
         {loading ? (
           <p className="notice">Loading…</p>
         ) : visible.length === 0 ? (
           <p className="notice">{todos.length === 0 ? EMPTY.all : EMPTY[filter]}</p>
         ) : (
-          <ul className="todos">
-            {visible.map((todo) => (
-              <TodoItem key={todo.id} todo={todo} onToggle={toggle} onRename={rename} onRemove={remove} />
-            ))}
-          </ul>
+          <p className="sr-only">{plural(visible.length, 'task')} shown</p>
         )}
       </div>
 
+      {!loading && visible.length > 0 && (
+        <ul className="todos">
+          {visible.map((todo) => (
+            <TodoItem key={todo.id} todo={todo} onToggle={toggle} onRename={rename} onRemove={remove} />
+          ))}
+        </ul>
+      )}
+
       <footer className="app__footer">
-        <span>
-          {remaining} {remaining === 1 ? 'task' : 'tasks'} left
-        </span>
+        <span>{plural(remaining, 'task')} left</span>
         {finished > 0 && (
           <button type="button" className="link" onClick={confirmClear}>
             Clear {finished} completed

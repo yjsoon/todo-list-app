@@ -28,8 +28,17 @@ app.use('/api/*', async (c, next) => {
   const limiter = c.env?.API_RATE_LIMIT
   if (!limiter) return next()
 
-  const { success } = await limiter.limit({ key: c.req.header('CF-Connecting-IP') ?? 'unknown' })
-  if (!success) return c.json({ error: 'Too many requests' }, 429)
+  let allowed = true
+  try {
+    const { success } = await limiter.limit({ key: c.req.header('CF-Connecting-IP') ?? 'unknown' })
+    allowed = success
+  } catch (err) {
+    // A limiter that is down must not take the whole API with it: this caps
+    // abuse, it does not authorise anyone, so failing open is the lesser harm.
+    console.error(err)
+  }
+
+  if (!allowed) return c.json({ error: 'Too many requests' }, 429)
   return next()
 })
 

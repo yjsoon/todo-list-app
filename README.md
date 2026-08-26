@@ -57,7 +57,8 @@ src/
   App.jsx    list, composer, filters
   TodoItem.jsx  a single row (click a task to rename it)
 test/
-  todos.test.js
+  todos.test.js   the pure core: validation and mapping rules
+  routes.test.js  the HTTP contract, over a real SQLite-backed D1 stub
 ```
 
 `/api/*` hits the Worker first; everything else is served from static assets, falling
@@ -80,7 +81,15 @@ as the instant it actually is rather than in whatever timezone they happen to be
 
 There is no collection-level `DELETE /api/todos`. It cleared every completed row for
 everybody in one unauthenticated request, and saved only a few clicks; "Clear completed"
-in the UI now deletes rows individually.
+in the UI now deletes rows individually. The trade-off is that clearing is now N requests
+against a 100-per-minute limit, so clearing a list of more than about a hundred finished
+tasks will trip the limit part-way. It fails honestly -- the rows that went are gone, the
+rest stay, and the list refetches -- but it is the one place the two halves of the access
+decision below pull against each other.
+
+Deleting is undoable for a few seconds, both for a single task and for a clear. Undo
+re-creates rather than resurrects: there is no soft delete and create takes no id, so a
+restored task is a new row with a new id and a new `createdAt`.
 
 ## A note on access
 

@@ -201,6 +201,22 @@
   color: var(--danger);
 }
 
+.notice--undo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding: 0.6rem 1rem;
+  border-style: solid;
+  text-align: left;
+}
+
+.notice--undo .link {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .app__footer {
   display: flex;
   justify-content: space-between;

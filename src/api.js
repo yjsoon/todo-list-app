@@ -3,8 +3,8 @@ async function request(url, options) {
   const response = await fetch(url, options)
 
   if (!response.ok) {
-    const body = await response.json().catch(() => ({}))
-    const error = new Error(body.error ?? `Request failed (${response.status})`)
+    const body = await response.json().catch(() => null)
+    const error = new Error(body?.error ?? `Request failed (${response.status})`)
     error.status = response.status
     throw error
   }
@@ -31,4 +31,34 @@ export const clearCompleted = async (ids) => {
   const results = await Promise.allSettled(ids.map(removeTodo))
   const failure = results.find((result) => result.status === 'rejected' && result.reason?.status !== 404)
   if (failure) throw failure.reason
+}
+
+// Undo re-creates rather than resurrects: there is no soft delete, and create
+// does not take an id, so a restored todo is a new row. Oldest first, because
+// the list reads newest first and ids ascend -- that puts them back in the
+// order they were in.
+// Keeps going after a failure rather than abandoning the rest: the caller has
+// the only copy of these todos, so every one that can come back should. The
+// ones that could not are attached to the error, so the offer can survive and
+// be retried without duplicating the ones that made it.
+export const restoreTodos = async (todos) => {
+  const failed = []
+
+  for (const todo of [...todos].reverse()) {
+    try {
+      const created = await addTodo(todo.title)
+      // The row is back either way. A flag that did not stick is a wrong
+      // checkbox, not a lost task, so it must not count as a failed restore --
+      // retrying one would create the task a second time.
+      if (todo.completed) await patchTodo(created.id, { completed: true }).catch(() => {})
+    } catch {
+      failed.push(todo)
+    }
+  }
+
+  if (failed.length) {
+    const error = new Error(`Could not bring back ${failed.length} of ${todos.length}`)
+    error.failed = failed
+    throw error
+  }
 }
