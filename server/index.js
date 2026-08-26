@@ -47,6 +47,33 @@ app.delete('/api/todos', (_req, res) => {
   res.json({ deleted: clearCompleted() })
 })
 
+// Everything under /api answers in JSON, including the failures. Without these
+// two, Express falls back to its HTML error page - a stack trace and the
+// server's absolute paths - and the client, which reads `error` off a JSON
+// body, has nothing to show.
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'Not found' })
+})
+
+// Body-parser rejections are the client's fault and worth naming; anything
+// else is ours, so it gets logged and reported without internals.
+const BODY_ERRORS = {
+  'entity.parse.failed': [400, 'Invalid JSON body'],
+  'entity.too.large': [413, 'Request body is too large'],
+  'encoding.unsupported': [415, 'Unsupported content encoding'],
+  'charset.unsupported': [415, 'Unsupported charset'],
+}
+
+app.use('/api', (err, _req, res, next) => {
+  if (res.headersSent) return next(err)
+
+  const [status, message] = BODY_ERRORS[err?.type] ?? [500, 'Internal server error']
+
+  if (status >= 500) console.error(err)
+
+  res.status(status).json({ error: message })
+})
+
 // Only listen when started directly, so tests can import the app and bind their
 // own ephemeral port.
 const startedDirectly =
