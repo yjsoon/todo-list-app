@@ -34,12 +34,24 @@ export function parseUpdate(patch, existing) {
   return { ok: true, next }
 }
 
+/**
+ * SQLite's datetime('now') stores UTC as "YYYY-MM-DD HH:MM:SS" - no "T", no
+ * zone marker. `new Date` reads that as *local* time in V8 and rejects it
+ * outright in stricter engines, so it has to be stamped as UTC on the way out.
+ * Anything already carrying a zone is passed through untouched.
+ */
+const SQLITE_DATETIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/
+
+export function toIsoDate(raw) {
+  return SQLITE_DATETIME.test(raw) ? `${raw.replace(' ', 'T')}Z` : raw
+}
+
 /** Map a database row to the shape the API exposes. */
 export function toTodo(row) {
   return {
     id: row.id,
     title: row.title,
     completed: Boolean(row.completed),
-    createdAt: row.created_at,
+    createdAt: toIsoDate(row.created_at),
   }
 }
