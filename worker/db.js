@@ -3,7 +3,7 @@
 import { toTodo } from './todos.js'
 
 export async function listTodos(db) {
-  const { results } = await db.prepare('SELECT * FROM todos ORDER BY completed ASC, id DESC').all()
+  const { results } = await db.prepare('SELECT * FROM todos ORDER BY id DESC').all()
   return results.map(toTodo)
 }
 
@@ -28,9 +28,4 @@ export async function updateTodo(db, id, { title, completed }) {
 export async function deleteTodo(db, id) {
   const { meta } = await db.prepare('DELETE FROM todos WHERE id = ?').bind(id).run()
   return meta.changes > 0
-}
-
-export async function clearCompleted(db) {
-  const { meta } = await db.prepare('DELETE FROM todos WHERE completed = 1').run()
-  return meta.changes
 }

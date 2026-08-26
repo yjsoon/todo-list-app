@@ -1,7 +1,8 @@
 // HTTP shell: routing and IO only. Validation lives in todos.js, storage in db.js.
 import { Hono } from 'hono'
+import { HTTPException } from 'hono/http-exception'
 
-import { clearCompleted, createTodo, deleteTodo, findTodo, listTodos, updateTodo } from './db.js'
+import { createTodo, deleteTodo, findTodo, listTodos, updateTodo } from './db.js'
 import { parseTitle, parseUpdate } from './todos.js'
 
 const app = new Hono()
@@ -11,7 +12,26 @@ const parseId = (raw) => {
   return Number.isInteger(id) && id > 0 ? id : null
 }
 
-const readJson = (c) => c.req.json().catch(() => ({}))
+// A body that cannot be parsed is its own error; one that parses to a non-object
+// (null, 42, "a", true, []) becomes {} so the core keeps its "patch is an object" precondition.
+const readJson = async (c) => {
+  try {
+    const body = await c.req.json()
+    return body && typeof body === 'object' && !Array.isArray(body) ? body : {}
+  } catch {
+    throw new HTTPException(400, { message: 'Request body is not valid JSON' })
+  }
+}
+
+// The binding only exists on deployed Workers, so local dev and tests run unlimited.
+app.use('/api/*', async (c, next) => {
+  const limiter = c.env?.API_RATE_LIMIT
+  if (!limiter) return next()
+
+  const { success } = await limiter.limit({ key: c.req.header('CF-Connecting-IP') ?? 'unknown' })
+  if (!success) return c.json({ error: 'Too many requests' }, 429)
+  return next()
+})
 
 app.get('/api/todos', async (c) => c.json(await listTodos(c.env.DB)))
 
@@ -28,7 +48,9 @@ app.patch('/api/todos/:id', async (c) => {
   const parsed = parseUpdate(await readJson(c), await findTodo(c.env.DB, id))
   if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status)
 
-  return c.json(await updateTodo(c.env.DB, id, parsed.next))
+  // The row can be deleted between the lookup and the update, matching nothing.
+  const updated = await updateTodo(c.env.DB, id, parsed.next)
+  return updated ? c.json(updated) : c.json({ error: 'Todo not found' }, 404)
 })
 
 app.delete('/api/todos/:id', async (c) => {
@@ -38,6 +60,14 @@ app.delete('/api/todos/:id', async (c) => {
   return c.body(null, 204)
 })
 
-app.delete('/api/todos', async (c) => c.json({ deleted: await clearCompleted(c.env.DB) }))
+app.notFound((c) => c.json({ error: 'Not found' }, 404))
+
+// Hono renders HTTPException as plain text by default; every failure here is JSON,
+// and anything unexpected stays opaque to the caller.
+app.onError((err, c) => {
+  if (err instanceof HTTPException) return c.json({ error: err.message }, err.status)
+  console.error(err)
+  return c.json({ error: 'Internal server error' }, 500)
+})
 
 export default app

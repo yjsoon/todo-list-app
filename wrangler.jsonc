@@ -14,5 +14,14 @@
       "database_name": "todo-list-app",
       "database_id": "a84b07ef-93b7-44d9-b580-6073670e3093"
     }
+  ],
+  // The API is unauthenticated, so cap what one IP can do to it. Deployed only:
+  // the binding is absent locally, and the Worker skips the check when it is.
+  "ratelimits": [
+    {
+      "name": "API_RATE_LIMIT",
+      "namespace_id": "1001",
+      "simple": { "limit": 100, "period": 60 }
+    }
   ]
 }
