@@ -11,7 +11,12 @@ const parseId = (raw) => {
   return Number.isInteger(id) && id > 0 ? id : null
 }
 
-const readJson = (c) => c.req.json().catch(() => ({}))
+// A body that is missing, malformed, or not a JSON object (`null`, `42`, `"a"`)
+// is normalised to `{}` here so the core can assume a plain object.
+const readJson = async (c) => {
+  const body = await c.req.json().catch(() => null)
+  return body && typeof body === 'object' ? body : {}
+}
 
 app.get('/api/todos', async (c) => c.json(await listTodos(c.env.DB)))
 
